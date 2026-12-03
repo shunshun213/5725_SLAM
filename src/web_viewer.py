@@ -18,7 +18,7 @@
 
 单独运行（只看雷达模式，L3）：
   .venv/bin/python src/web_viewer.py
-  电脑浏览器打开 http://shunshun213.local:8000
+  电脑浏览器打开启动时打印的 http://<Pi 的 IP>:8000（始终用 IP：eduroam 等校园网不支持 .local）
 """
 import io
 import logging
@@ -31,6 +31,24 @@ import config
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 WEB_PORT = getattr(config, "WEB_PORT", 8000)
 TRAJ_MAX = 2000                       # 网页只发最近这么多个轨迹点
+
+
+def lan_ip():
+    """本机当前局域网 IP（默认路由出口）。UDP connect 不发包；没网时退回 127.0.0.1。"""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def web_url():
+    """网页地址，始终用 IP（不用 <主机名>.local：eduroam 等网络拦截 mDNS）。"""
+    return f"http://{lan_ip()}:{WEB_PORT}"
 
 
 def cpu_temp_c():
@@ -217,14 +235,12 @@ class WebViewer:
 
 def main():
     """只看雷达模式（L3）。"""
-    import socket
     from ld19 import LD19
 
     state = SharedState()
     lidar = LD19().start()
     WebViewer(state).start()
-    host = socket.gethostname()
-    print(f"网页：http://{host}.local:{WEB_PORT}  （Ctrl-C 退出）")
+    print(f"网页：{web_url()}  （Ctrl-C 退出）")
     try:
         last = None
         while True:

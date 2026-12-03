@@ -49,11 +49,10 @@ def main():
     lidar = LD19().start()
     state = None
     if web:
-        import socket
-        from web_viewer import SharedState, WebViewer, WEB_PORT
+        from web_viewer import SharedState, WebViewer, web_url
         state = SharedState()
         WebViewer(state).start()
-        print(f"网页：http://{socket.gethostname()}.local:{WEB_PORT}")
+        print(f"网页：{web_url()}")
 
     n = 0
     t0 = None

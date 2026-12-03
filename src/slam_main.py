@@ -230,7 +230,6 @@ def main():
     import json
     import os
     import signal
-    import socket
     import sys
     import threading
 
@@ -289,10 +288,10 @@ def main():
 
     state = None
     if "--no-web" not in argv:
-        from web_viewer import SharedState, WebViewer, WEB_PORT
+        from web_viewer import SharedState, WebViewer, web_url
         state = SharedState()
         WebViewer(state).start()
-        print(f"网页：http://{socket.gethostname()}.local:{WEB_PORT}")
+        print(f"网页：{web_url()}")
 
     rec_f = None
     recorder = None

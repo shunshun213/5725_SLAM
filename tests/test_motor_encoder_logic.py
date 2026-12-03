@@ -52,8 +52,10 @@ class TestMotor(unittest.TestCase):
         l, r = self.m.set(0.2, -0.5)
         self.assertAlmostEqual(l, 0.2)
         self.assertAlmostEqual(r, -0.3)                 # 限幅
-        self.assertEqual(state(self.pi, "left"), (1, 0, 200))
-        self.assertEqual(state(self.pi, "right"), (0, 1, 300))
+        # 引脚方向取决于 config.MOTOR_INVERT（正逻辑占空比 = 车轮向前）
+        pins = lambda sign, side: (1, 0) if (sign > 0) != config.MOTOR_INVERT[side] else (0, 1)
+        self.assertEqual(state(self.pi, "left"), (*pins(+1, "left"), 200))
+        self.assertEqual(state(self.pi, "right"), (*pins(-1, "right"), 300))
         self.assertEqual(self.m.left.direction(), 1)
         self.assertEqual(self.m.right.direction(), -1)
 

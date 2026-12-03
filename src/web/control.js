@@ -110,7 +110,7 @@
     srcEl.textContent = !alive ? "断开" : c.source === "web" ? "网页控制中" : c.source === "keyboard" ? "SSH 键盘控制中" : "待命";
     const sf = c.safety || {};
     safetyEl.className = "safety " + (sf.level || "");
-    const level = { ok: "安全", slow: "减速", stop: "阻挡", blind: "雷达无数据" }[sf.level] || "–";
+    const level = { ok: "安全", slow: "减速", stop: "阻挡", blind: "雷达无数据", off: "避障关闭" }[sf.level] || "–";
     safetyEl.innerHTML =
       `${level}${sf.msg ? "：" + sf.msg : ""}<br>` +
       `前 <b>${fmt(sf.front_mm)}</b> mm · 后 <b>${fmt(sf.rear_mm)}</b> mm<br>` +

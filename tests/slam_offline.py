@@ -65,11 +65,10 @@ def main():
     slam = Slam(seed=seed)
     state = None
     if web:
-        import socket
-        from web_viewer import SharedState, WebViewer, WEB_PORT
+        from web_viewer import SharedState, WebViewer, web_url
         state = SharedState()
         WebViewer(state).start()
-        print(f"网页：http://{socket.gethostname()}.local:{WEB_PORT}（按原速回放）")
+        print(f"网页：{web_url()}（按原速回放）")
 
     t_wall0 = time.monotonic()
     last_map = 0.0

@@ -1,7 +1,7 @@
 """A1 主程序：实时 SLAM + 网页（地图 + 遥控）+ SSH 键盘遥控 + 雷达安全过滤，安全退出。
 
     .venv/bin/python src/main.py                 # 启动后静止 3 s 标定陀螺
-    浏览器打开 http://<主机名>.local:8000         # 地图、位姿、雷达点、遥控面板
+    浏览器打开启动时打印的 http://<Pi 的 IP>:8000  # 地图、位姿、雷达点、遥控面板
 
 选项：
   --no-slam      只看雷达 + 遥控（不建图）
@@ -10,6 +10,8 @@
   --no-web       不开网页（只用 SSH 键盘）
   --record       同时录原始数据 jsonl（可用 tests/slam_offline.py --enc 回放）
   --max-duty X   占空比上限，默认 config.MAIN_MAX_DUTY
+  --no-safety    关闭雷达避障（不减速、不拦截、雷达无数据也不停车）；
+                 急停、网页 0.3 s 松手即停、pigpiod 看门狗仍有效。测试用，小心撞车
   --seconds N    运行 N 秒后自动退出（测试用）
 
 线程：
@@ -23,7 +25,6 @@
 import json
 import os
 import signal
-import socket
 import sys
 import threading
 import time
@@ -102,10 +103,10 @@ def main():
         ctl_status = {"value": commander.status()}
 
         if not has("--no-web"):
-            from web_viewer import SharedState, WebViewer, WEB_PORT
+            from web_viewer import SharedState, WebViewer, web_url
             state = SharedState()
             WebViewer(state, commander=commander, control_status=lambda: ctl_status["value"]).start()
-            print(f"网页：http://{socket.gethostname()}.local:{WEB_PORT}")
+            print(f"网页：{web_url()}")
 
         # 4. SLAM（或只看雷达）线程
         recorder = None
@@ -154,12 +155,19 @@ def main():
             # 普通松手：目标置 0，drive 按加速度限幅平顺减速。
             # 急停 / 雷达失明 / 朝障碍方向被拦：立即断电（不走减速斜坡，否则还会冲出几厘米）。
             period = 1.0 / config.CONTROL_RATE_HZ
+            no_safety = has("--no-safety")
+            NO_SAFETY_ST = {"level": "off", "msg": "避障已关闭（--no-safety）", "front_mm": None, "rear_mm": None}
+            if no_safety:
+                print("⚠ 避障已关闭：不会因障碍减速 / 停车，注意别撞")
             hard = False
             while not stop_evt.is_set():
                 v, w, src = commander.get()
                 scan = lidar.get_scan()
                 age = time.monotonic() - scan["t"] if scan is not None else None
-                v2, w2, st = safety.limit(v, w, scan["bins"] if scan is not None else None, age)
+                if no_safety:
+                    v2, w2, st = v, w, NO_SAFETY_ST
+                else:
+                    v2, w2, st = safety.limit(v, w, scan["bins"] if scan is not None else None, age)
                 need_hard = commander.estopped or st["level"] in ("stop", "blind")
                 if need_hard and not hard:
                     drive.emergency_stop()

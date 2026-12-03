@@ -11,7 +11,7 @@ hold-to-drive remote control with lidar-based collision protection.
 
 ## 功能
 - **实时 SLAM**：雷达每转一圈（10 Hz）更新一次，每帧 5–10 ms；里程计用编码器算位移、陀螺仪算转角
-- **网页**（`http://<主机名>.local:8000`）：地图、轨迹、位姿、雷达点云叠加，可分别开关；状态栏显示各模块频率和 CPU 温度
+- **网页**（`http://<树莓派 IP>:8000`）：地图、轨迹、位姿、雷达点云叠加，可分别开关；状态栏显示各模块频率和 CPU 温度
 - **遥控**：网页（按住才走，0.3 s 收不到指令就停车，有急停按钮）和 SSH 键盘都能控制，以最后发出指令的一方为准
 - **避障**：车前、车后各 ±30° 扇区内有障碍时，600 mm 内减速，250 mm 内禁止朝该方向移动；雷达没有数据就停车
 - **停车保护**：正常退出、Ctrl-C、SIGTERM、程序出错时都会停车；另有一个跑在 pigpiod 守护进程里的看门狗，Python 进程被 `kill -9` 或卡死时也能在 0.75 s 内停车
@@ -41,7 +41,7 @@ ENABLE_I2C=1 ./setup/install.sh     # ENABLE_I2C=1 会在 /boot/firmware/config.
 ```bash
 python src/main.py          # 完整程序：实时 SLAM + 网页遥控 + SSH 键盘 + 避障
 ```
-- 启动后**先静止约 3 秒**，让陀螺仪标定零偏；然后在浏览器打开 `http://<主机名>.local:8000`
+- 启动后**先静止约 3 秒**，让陀螺仪标定零偏；然后在浏览器打开程序打印的 `http://<树莓派 IP>:8000`（用 IP，不用 `.local`：eduroam 等校园网不支持；IP 也可用 `hostname -I` 查）
 - SSH 键盘：`w/s` 加减速，`a/d` 转向，空格停车，`x` 急停或解除，`q` 退出
 - 退出时（以及运行中每 30 秒）把地图保存到 `data/map_<时间>_map.png`、`.npz`、`_traj.csv`
 - 常用选项：`--record` 同时录原始数据；`--no-slam` 只看雷达并遥控；`--max-duty 0.5` 设占空比上限

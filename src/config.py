@@ -11,7 +11,7 @@ MOTOR_PWM_FREQ = 2000              # Hz，pigpio DMA PWM（GPIO16/20 非硬件 P
 MOTOR_PWM_RANGE = 1000             # 占空比分辨率（pigpio 内部按实际可用级数缩放）
 MOTOR_MAX_DUTY = 0.9               # 6.4 V 新电池 → 限 90%，保护 6 V 电机
 MOTOR_TEST_MAX_DUTY = 0.3          # 测试脚本默认上限（CLAUDE.md：默认 ≤30%）
-MOTOR_INVERT = {"left": False, "right": False}   # 实测后填：正占空比 = 车轮向前
+MOTOR_INVERT = {"left": False, "right": True}    # 正占空比 = 车轮向前；右电机接线反向（2026-12-03 实测）
 MOTOR_CMD_TIMEOUT_S = 0.5          # 看门狗：超过此时间没有新指令就停车
 MOTOR_DAEMON_WD = True             # 在 pigpiod 内跑看门狗脚本：Python 被 kill -9 / 卡死也能停车
 

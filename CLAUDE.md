@@ -87,7 +87,7 @@ src/
 ```
 
 ## 远程网页显示
-- Pi 上 `web_viewer.py` 用 Flask 监听 `0.0.0.0:8000`；电脑连同一 WiFi，浏览器打开 `http://shunshun213.local:8000`（或 Pi 的 IP）
+- Pi 上 `web_viewer.py` 用 Flask 监听 `0.0.0.0:8000`；电脑连同一 WiFi，浏览器打开 `http://<Pi 的 IP>:8000`——**始终用 IP，不用 `.local`**（eduroam 拦截 mDNS，`.local` 解析不了）。程序启动时用 `web_viewer.web_url()` 打印当前 IP 地址；换网后 IP 会变，可用 `hostname -I` 查
 - 接口：
   - `/`：页面（canvas 画地图、小车位姿箭头、轨迹、当前一圈雷达点、状态栏）
   - `/map.png`：BreezySLAM 地图（`bytearray` → Pillow 编码 PNG），约 1–2 Hz 刷新，未变化时用缓存
@@ -128,7 +128,7 @@ src/
 （实测后填写）
 - 雷达设备名：`/dev/ldlidar` → `/dev/ttyUSB0`（CP2102 10c4:ea60，udev 规则已装）
 - LD19 实测（L1，2026-12-03）：10.00 Hz（10 min 内 9.99–10.04），416 包/s，每圈 492–504 点（约 41 包），CRC 错误 0，RSS 恒定 22 MB
-- 主机名 / 网页地址：`shunshun213` → `http://shunshun213.local:8000`
+- 主机名：`shunshun213`；网页地址用 IP（如 eduroam 下 2026-12-03 为 `http://10.48.131.145:8000`，DHCP 会变）
 - Python 环境：`.venv`（`--system-site-packages`），BreezySLAM 装在其中；pigpiod 为源码编译 `/usr/local/bin/pigpiod -l`
 - 编码器 tick/圈（左 / 右）：手转 10 圈初测 42.2 / 40.6，去抖丢弃 0。单通道手转会把来回晃动计成前进、只会偏多 → 码盘 20 槽 → 理论 40 tick/圈（已确认），config 用 40；M2 电机单向转时再核对
 - 轮径 / 轮距：外径 65 mm / 轮胎中心距 155 mm（尺量初值，2026-12-03）；待直线 2 m 与 O2 原地转圈标定有效值
@@ -137,6 +137,6 @@ src/
 - 陀螺标度因子：**待标定**（手转 90° 初测 +85.76°，当时量程 ±250 °/s 可能饱和；已改 ±1000 °/s。待有电池后贴直边转 360° 标定，结果填 `config.IMU_GYRO_SCALE`）。航向符号 +1 已确认
 - 雷达振动（2026-12-03）：LD19 转子在车身上引起 **10 Hz 偏航振动**，静止陀螺 Z 原始 σ 约 0.75 °/s（早先 0.05–0.15）；零均值，0.5 s 均值稳定在 ±0.01 °/s，零偏与航向不受影响（角度摆动约 0.02°）。静止判断改用 0.5 s 窗口均值极差（`calibrate_still`，阈值 0.05 °/s），不用原始 σ。若想减振，可在雷达底座加软垫
 - 雷达安装偏移（相对车体中心）：偏航 +90°（雷达 0° 指向车左侧，`config.LIDAR_YAW_OFFSET_DEG`），前 / 左方向与手系已实测确认；平移待量
-- 电机正方向是否需要反转（左 / 右）：
+- 电机正方向（2026-12-03，motor_keyboard 实测）：左不反转，**右反转**（正占空比时右轮往后）→ `config.MOTOR_INVERT = {"left": False, "right": True}`
 - SLAM（S1，2026-12-03，原地转动 ±90° 录制）：陀螺 dθ 作 pose_change 后末航向误差约 1°（纯雷达 26°）；每帧 5 ms。**传给 BreezySLAM 的 dt 必须为 0**（LD19 顺时针扫，BreezySLAM 去畸变方向相反，见 `slam_main.Slam.update`）；σθ 20° / σxy 100 mm 保持默认（调小更差）。手持平移录制会被人体遮挡 149°–302°，不能用于评估
 - 实时 SLAM（S2，2026-12-03，`src/slam_main.py`，静止 28 s）：10.0 Hz、跳帧 0、每帧 7–10 ms、雷达到位姿最大延迟 19 ms；网页 10 Hz 轮询 /state + 2 Hz /map.png 时帧率不变。退出 / 每 30 s 保存 `data/map_<时间>_map.png/.npz/_traj.csv`
