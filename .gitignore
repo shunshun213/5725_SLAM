@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 运行时数据：雷达录制、地图、遥测（体积大、每次不同）
+data/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+*.swp
+.DS_Store

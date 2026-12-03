@@ -1,0 +1,2 @@
+# LD19 激光雷达（CP2102 USB 转串口，10c4:ea60）→ /dev/ldlidar
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="ldlidar", GROUP="dialout", MODE="0660"

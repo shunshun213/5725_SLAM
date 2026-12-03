@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLAM 小车</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --ink: #1f2328; --muted: #6b7178;
+    --line: #e2e2de; --grid: #e9e9e5; --pt: #d1495b; --car: #1f6feb; --traj: #2da44e;
+    --ok: #2da44e; --warn: #bf8700; --bad: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --panel: #1d2024; --ink: #e6e6e3; --muted: #9aa0a6;
+      --line: #2c3036; --grid: #262a2f; --pt: #ff6b7d; --car: #58a6ff; --traj: #3fb950;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  .stat { display: flex; gap: 6px; align-items: baseline; font-variant-numeric: tabular-nums; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-weight: 600; min-width: 3ch; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); align-self: center; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  main { position: relative; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  .hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px;
+    background: color-mix(in srgb, var(--panel) 85%, transparent); padding: 4px 8px; border-radius: 6px; }
+  /* ---- 遥控面板（有遥控接口时才显示） ---- */
+  .panel { position: absolute; right: 12px; bottom: 12px; width: 280px; padding: 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.12); display: grid; gap: 10px; user-select: none; touch-action: none; }
+  .panel[hidden] { display: none; }
+  .panel h2 { margin: 0; font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .panel h2 .src { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .estop { width: 100%; padding: 12px; font: 700 16px system-ui; color: #fff; background: var(--bad);
+    border: 0; border-radius: 8px; cursor: pointer; }
+  .estop.latched { background: var(--warn); color: #1f2328; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .pad button { height: 48px; font-size: 18px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--bg); color: var(--ink); cursor: pointer; touch-action: none; }
+  .pad button.on { background: var(--car); color: #fff; border-color: var(--car); }
+  .pad button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .pad .blank { visibility: hidden; }
+  .row { display: grid; grid-template-columns: 56px 1fr 64px; align-items: center; gap: 8px; font-size: 12px; }
+  .row .k { color: var(--muted); }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--car); }
+  .safety { font-size: 12px; padding: 6px 8px; border-radius: 6px; background: var(--bg); line-height: 1.5; }
+  .safety.slow { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); }
+  .safety.stop, .safety.blind { background: color-mix(in srgb, var(--bad) 18%, var(--panel)); }
+  .safety b { font-variant-numeric: tabular-nums; }
+  .keys { font-size: 11px; color: var(--muted); }
+  .layers { position: absolute; left: 12px; top: 12px; display: flex; gap: 12px; font-size: 12px;
+    background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--line);
+    padding: 6px 10px; border-radius: 8px; }
+  .layers label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  .layers input { accent-color: var(--car); margin: 0; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+  @media (max-width: 640px) { .panel { left: 8px; right: 8px; width: auto; bottom: 8px; } .hint { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>SLAM 小车</h1>
+  <div class="stat"><span id="conn" class="dot"></span><span class="v" id="mode">连接中…</span></div>
+  <div class="stat"><span class="k">雷达</span><span class="v" id="lidarHz">–</span><span class="k">Hz</span></div>
+  <div class="stat"><span class="k">转速</span><span class="v" id="rpm">–</span><span class="k">rpm</span></div>
+  <div class="stat"><span class="k">点/圈</span><span class="v" id="npts">–</span></div>
+  <div class="stat"><span class="k">CRC 错</span><span class="v" id="crc">–</span></div>
+  <div class="stat" id="slamStat" hidden><span class="k">SLAM</span><span class="v" id="slamHz">–</span><span class="k">Hz</span></div>
+  <div class="stat" id="poseStat" hidden><span class="k">位姿</span><span class="v" id="pose">–</span></div>
+  <div class="stat"><span class="k">CPU</span><span class="v" id="temp">–</span><span class="k">°C</span></div>
+  <div class="stat"><span class="k">网页</span><span class="v" id="fps">–</span><span class="k">Hz</span></div>
+</header>
+<main>
+  <canvas id="cv"></canvas>
+  <div class="layers" aria-label="图层">
+    <label><input type="checkbox" id="lay_map" checked>地图</label>
+    <label><input type="checkbox" id="lay_points" checked><span class="sw" style="background:var(--pt)"></span>雷达点云</label>
+    <label><input type="checkbox" id="lay_traj" checked><span class="sw" style="background:var(--traj)"></span>轨迹</label>
+  </div>
+  <section class="panel" id="panel" hidden>
+    <h2>遥控 <span class="src" id="ctlSrc">–</span></h2>
+    <button class="estop" id="estop">急停（空格）</button>
+    <div class="pad" id="pad">
+      <span class="blank"></span><button data-k="up" title="前进（W / ↑）">▲</button><span class="blank"></span>
+      <button data-k="left" title="左转（A / ←）">◀</button><button data-k="down" title="后退（S / ↓）">▼</button><button data-k="right" title="右转（D / →）">▶</button>
+    </div>
+    <label class="row"><span class="k">速度</span><input type="range" id="maxV" min="50" max="400" step="10"><output id="maxVo">–</output></label>
+    <label class="row"><span class="k">转向</span><input type="range" id="maxW" min="15" max="120" step="5"><output id="maxWo">–</output></label>
+    <div class="safety" id="safety">–</div>
+    <div class="keys">按住才走，松开即停；网络中断 0.3 s 自动停车</div>
+  </section>
+  <div class="hint" id="hint">滚轮缩放 · 拖动平移 · 双击复位　｜　车头朝上，网格 1 m</div>
+</main>
+<script src="/web/app.js"></script>
+<script src="/web/control.js"></script>
+</body>
+</html>

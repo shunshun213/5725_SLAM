@@ -1,0 +1,9 @@
+# Python 依赖（.venv 用 --system-site-packages，系统 apt 包也可见）
+# 系统级依赖（pigpiod 守护进程、I2C、udev 规则）见 setup/install.sh
+pyserial>=3.5
+numpy>=1.24
+smbus2>=0.4
+pigpio>=1.78
+flask>=3.0
+pillow>=10.0
+BreezySLAM @ git+https://github.com/simondlevy/BreezySLAM.git#subdirectory=python
