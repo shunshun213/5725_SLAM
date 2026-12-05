@@ -21,7 +21,7 @@ hold-to-drive remote control with lidar-based collision protection.
 |---|---|
 | 主控 | Raspberry Pi 4，Raspberry Pi OS（Debian 13） |
 | 激光雷达 | LDROBOT LD19，USB（CP2102 转串口），udev 规则把它固定为 `/dev/ldlidar` |
-| 电机驱动 | TB6612FNG。左：IN1/IN2/PWM = 5/6/16，右：13/26/20；STBY 固定接 3.3 V |
+| 电机驱动 | TB6612FNG。左：IN1/IN2/PWM = 5/6/20，右：13/26/16；STBY 固定接 3.3 V |
 | 电机 / 轮子 | Adafruit TT 电机 ×2，65 mm 轮子，轮距 155 mm，另有一个万向轮 |
 | 编码器 | 20 槽码盘 + 光电开关（单通道），左 GPIO24，右 GPIO23，每圈 40 tick |
 | IMU | MPU9250，I2C1 地址 0x68（寄存器与 MPU6050 兼容） |

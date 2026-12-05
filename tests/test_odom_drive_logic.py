@@ -160,5 +160,79 @@ class TestWheelPI(unittest.TestCase):
         self.assertLessEqual(abs(pi.i), pi.i_limit + 1e-9)
 
 
+
+class StictionWheel(SimWheel):
+    """加静摩擦：静止时 |duty| < start 不动（模拟实测左 0.15 / 右 0.25 起转）。"""
+
+    def __init__(self, start, **kw):
+        super().__init__(**kw)
+        self.start = start
+
+    def step(self, duty, dt):
+        if abs(self.v) < 1e-3 and abs(duty) < self.start:
+            duty = 0.0
+        super().step(duty, dt)
+
+
+def run_straight(hold, use_rate, secs=6.0, dt=0.02, v=200):
+    """两轮特性不同的小车直行，返回 (各时刻真实航向 °, 左右里程差 mm)。"""
+    # 实测：左 duty ≈ 0.028 + 0.00122·v，右 ≈ 0.072 + 0.00130·v → 模型 gain = 1/KF，dead = 截距
+    wl = StictionWheel(0.15, gain=1 / 0.00122, dead=0.028)
+    wr = StictionWheel(0.25, gain=1 / 0.00130, dead=0.072)
+    # 控制器故意用有误差的前馈（右轮按左轮参数），看反馈能否兜住
+    pl = drive.WheelPI(max_duty=0.9, side="left")
+    pr = drive.WheelPI(max_duty=0.9, side="left")
+    rl, rr = drive.RateLimiter(400), drive.RateLimiter(400)
+    L = 155.0
+    heading_hist = []
+    t = 0.0
+    while t < secs:
+        th = math.degrees((wr.pos - wl.pos) / L)
+        rate = math.degrees((wr.v - wl.v) / L) if use_rate else None
+        corr = hold.step(v, 0, th, rate, dt) if hold else 0.0
+        tl, tr = drive.wheel_targets(v, corr, L)
+        dl = pl.step(rl.step(tl, dt), wl.measured(), dt)
+        dr = pr.step(rr.step(tr, dt), wr.measured(), dt)
+        wl.step(dl, dt)
+        wr.step(dr, dt)
+        heading_hist.append(th)
+        t += dt
+    return heading_hist, wr.pos - wl.pos
+
+
+class TestStraightLine(unittest.TestCase):
+    def test_heading_pid_keeps_straight(self):
+        h_off, _ = run_straight(None, False)
+        h_pid, _ = run_straight(drive.HeadingHold(), True)
+        drift_off = abs(h_off[-1])
+        drift_pid = max(abs(x) for x in h_pid[len(h_pid) // 2:])       # 后半段最大偏航
+        self.assertLess(drift_pid, 1.0, f"PID 后半段偏航 {drift_pid:.2f}°")
+        self.assertLess(drift_pid, drift_off, f"无航向环 {drift_off:.2f}° / PID {drift_pid:.2f}°")
+
+    def test_heading_pid_long_run(self):
+        # 10 s 直行末端航向误差小（速度环积分已消大部分偏差，航向 I 兜住轮径差等速度环看不到的部分）
+        h_pid, _ = run_straight(drive.HeadingHold(), True, secs=10)
+        self.assertLess(abs(h_pid[-1]), 0.5)
+
+    def test_hold_pid_terms(self):
+        h = drive.HeadingHold(kp=2, ki=1, kd=0.5, max_corr=30, i_limit=5)
+        h.step(200, 0, 0.0, 0.0, 0.02)                         # 锁定 0°
+        c = h.step(200, 0, -1.0, 0.0, 0.02)                    # 偏右 1°
+        self.assertAlmostEqual(c, 2 * 1 + 1 * 1 * 0.02, places=6)
+        c = h.step(200, 0, -1.0, 4.0, 0.02)                    # 正在左转 4°/s → D 抑制
+        self.assertLess(c, 2.0)
+        for _ in range(1000):
+            h.step(200, 0, -10.0, 0.0, 0.02)
+        self.assertLessEqual(h.i, 5 + 1e-9)                    # 积分限幅
+        h.step(200, 30, -10.0, 0.0, 0.02)                      # 转弯 → 清零
+        self.assertEqual(h.i, 0.0)
+
+    def test_start_duty_kick(self):
+        pi = drive.WheelPI(side="right", max_duty=0.9)
+        self.assertGreaterEqual(pi.step(50, 0.0, 0.02), pi.start_duty)    # 静止：至少起转占空比
+        pi2 = drive.WheelPI(side="right", max_duty=0.9)
+        self.assertLess(pi2.step(50, 60.0, 0.02), pi2.start_duty)          # 已在转：按前馈
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -37,6 +37,40 @@ def bins_to_breezy(bins):
     return b.tolist()
 
 
+def deskew_bins(points, dxy_mm, dtheta_deg, frac_of_frame=1.0, yaw_offset_deg=None):
+    """按扫描期间的运动把一圈原始点校正到“扫描结束时刻”的车体系，返回 360 格 bins。
+
+    LD19 一圈 0.1 s，点按雷达原生角 0→360° 依次测得（ScanBuilder 在回绕处切圈），
+    所以第 i 点距离圈末的时间比例 = 1 − angle_lh/360。假设这一帧内匀速：
+      该点时刻到圈末，车又转了 Δθ_i = dθ·(1 − f)·k、又前进了 Δs_i = dxy·(1 − f)·k，
+      k = frac_of_frame（一圈时长 / 这帧里程计 dt，跳帧时 < 1）。
+    该点在圈末车体系中的坐标 = 平移(−Δs_i 沿中点航向) + 旋转(−Δθ_i)·原坐标。
+    不校正时，原地以 90 °/s 转动，一圈首尾点相差 9°，墙会被扫成弧线、扫描匹配给出错误航向。
+    """
+    import ld19
+    if yaw_offset_deg is None:
+        yaw_offset_deg = config.LIDAR_YAW_OFFSET_DEG
+    if not len(points):
+        return np.zeros(360, dtype=np.int32)
+    a = np.asarray(points, dtype=np.float64)
+    ang, dist = a[:, 0], a[:, 1]
+    ok = (dist >= ld19.MIN_RANGE_MM) & (dist <= ld19.MAX_RANGE_MM)
+    ang, dist = ang[ok], dist[ok]
+    rem = (1.0 - ang / 360.0) * frac_of_frame          # 距圈末的剩余比例
+    dth = np.radians(dtheta_deg) * rem
+    ds = dxy_mm * rem
+    phi = np.radians(yaw_offset_deg - ang)             # 测量时刻的车体角
+    # 测量时刻车体在圈末车体系中的位姿：航向 −dth，位置 −ds 沿中点航向 −dth/2
+    px = -ds * np.cos(-0.5 * dth) + dist * np.cos(phi - dth)
+    py = -ds * np.sin(-0.5 * dth) + dist * np.sin(phi - dth)
+    r = np.hypot(px, py)
+    idx = np.rint(np.degrees(np.arctan2(py, px))).astype(np.int64) % 360
+    bins = np.full(360, np.iinfo(np.int64).max, dtype=np.int64)
+    np.minimum.at(bins, idx, np.rint(r).astype(np.int64))
+    bins[bins == np.iinfo(np.int64).max] = 0
+    return bins.astype(np.int32)
+
+
 def make_laser():
     from breezyslam.sensors import Laser
     return Laser(SCAN_SIZE, 10, 360, 12000, 0, config.LIDAR_OFFSET_MM)
@@ -62,18 +96,23 @@ class Slam:
         self.updates = 0
         self.update_time_s = 0.0
 
-    def update(self, bins, pose_change=None):
-        """pose_change = (dxy_mm, dtheta_deg, dt_s)，来自里程计；None = 纯扫描匹配。返回位姿。
+    def update(self, bins, pose_change=None, points=None, scan_period_s=0.1):
+        """points：这一圈的原始点（ld19 左手系），给了且有 pose_change 时先按运动去畸变（deskew_bins）。
+        pose_change = (dxy_mm, dtheta_deg, dt_s)，来自里程计；None = 纯扫描匹配。返回位姿。
 
         传给 BreezySLAM 时把 dt 置 0：dt > 0 会触发它的扫描畸变修正，而它假设扫描按格序
         （逆时针、从 −180° 开始）进行；LD19 是顺时针扫、起点在雷达 0°，修正方向相反，
         反而放大畸变。实测（S1 原地转动录制）：dt>0 末航向误差 −3.6°/−4.8°，dt=0 为 −1.1°/0.0°。
         dt=0 时 BreezySLAM 只关掉畸变修正，dxy / dθ 仍用于位姿预测。
-        TODO：需要时在 ld19 侧按点的时间用陀螺角速度自己做去畸变。
+        改为自己做：传入 points 时由 deskew_bins 按里程计（陀螺 dθ + 编码器 dxy）校正。
         """
-        if pose_change is not None:
-            pose_change = (pose_change[0], pose_change[1], 0.0)
         t0 = time.perf_counter()
+        if pose_change is not None:
+            if points is not None and config.SLAM_DESKEW:
+                dt = pose_change[2]
+                k = min(1.0, scan_period_s / dt) if dt > 0 else 1.0
+                bins = deskew_bins(points, pose_change[0], pose_change[1], k)
+            pose_change = (pose_change[0], pose_change[1], 0.0)
         self.last_bins = np.asarray(bins)
         self.slam.update(bins_to_breezy(bins), pose_change)
         self.update_time_s += time.perf_counter() - t0
@@ -166,7 +205,9 @@ class SlamRunner:
         pc = self.odom.update() if self.odom is not None else None
         if pc is not None and self.frames == 0:
             pc = None                   # 第一帧里程计只是建立基准
-        pose = self.slam.update(scan["bins"], pc)
+        sp = scan.get("speed_deg_s") or 0
+        pose = self.slam.update(scan["bins"], pc, points=scan.get("points"),
+                                scan_period_s=360.0 / sp if sp > 0 else 0.1)
         self.frames += 1
         t_done = time.monotonic()
         self.latency_max_ms = max(self.latency_max_ms, (t_done - scan["t"]) * 1000)

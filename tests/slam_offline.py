@@ -11,6 +11,7 @@
       --mask A:B    屏蔽车体系 A°–B° 扇区（如手持录制时人体挡住的方向），可重复
       --no-imu      不用陀螺，纯扫描匹配（对比用）
       --enc         用编码器位移作 dxy（O1 里程计；只对小车自己跑的录制有意义）
+      --no-deskew   不按运动对每圈去畸变（对比用；默认按 config.SLAM_DESKEW）
 
 输出：data/lidar_xxx_map.png（y 朝上，绿 = 轨迹，蓝 = 末位姿）与位姿 CSV。
 """
@@ -21,6 +22,7 @@ import time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "src"))
+import config  # noqa: E402
 from slam_main import Slam  # noqa: E402
 
 
@@ -40,6 +42,8 @@ def main():
     seed = int(opt("--seed", "1"))
     no_imu = "--no-imu" in sys.argv
     use_enc = "--enc" in sys.argv
+    if "--no-deskew" in sys.argv:
+        config.SLAM_DESKEW = False
     masks = [tuple(int(v) for v in sys.argv[i + 1].split(":"))
              for i, a in enumerate(sys.argv) if a == "--mask"]
 
@@ -48,10 +52,14 @@ def main():
         for line in f:
             r = json.loads(line)
             bins = r["bins"]
+            pts = r.get("pts")
             for a, b in masks:
                 for j in range(a, b + 1):
                     bins[j % 360] = 0
-            scans.append((r["t"], bins, r.get("pts"), None if no_imu else r.get("imu"),
+                if pts is not None:      # 车体角 = 偏航 − 雷达角
+                    pts = [p for p in pts
+                           if (round(config.LIDAR_YAW_OFFSET_DEG - p[0]) - a) % 360 > (b - a) % 360]
+            scans.append((r["t"], bins, pts, None if no_imu else r.get("imu"),
                           r.get("enc") if use_enc else None))
     use_imu = scans[0][3] is not None
     if use_enc and scans[0][4] is None:
@@ -87,7 +95,7 @@ def main():
             elif use_imu and prev is not None:
                 pc = (0.0, imu_h - prev[1], t - prev[0])
             prev = (t, imu_h)
-            x, y, th = slam.update(bins, pc)
+            x, y, th = slam.update(bins, pc, points=pts)
             if state is not None:
                 if pts is not None:
                     state.set_scan({"points": [tuple(p) for p in pts], "n_points": len(pts),
@@ -114,7 +122,7 @@ def main():
         print(f"SLAM θ − 陀螺航向：末帧 {d[-1]:+.1f}°，全程最大 |差| {max(abs(v) for v in d):.1f}°")
 
     base = (os.path.splitext(path)[0] + ("_mask" if masks else "") + ("_noimu" if no_imu else "")
-            + ("_enc" if use_enc else ""))
+            + ("_enc" if use_enc else "") + ("" if config.SLAM_DESKEW else "_nodeskew"))
     png = slam.save_png(base + "_map.png")
     with open(base + "_poses.csv", "w") as f:
         f.write("t,x_mm,y_mm,theta_deg,imu_deg\n")
